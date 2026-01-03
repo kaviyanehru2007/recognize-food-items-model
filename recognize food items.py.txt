@@ -1,0 +1,107 @@
+import tensorflow as tf
+from tensorflow.keras.applications import MobileNetV2
+from tensorflow.keras.layers import Dense, GlobalAveragePooling2D
+from tensorflow.keras.models import Model
+from tensorflow.keras.preprocessing.image import ImageDataGenerator
+import numpy as np
+
+# Paths
+DATASET_PATH = "food-101/images"
+IMG_SIZE = (224, 224)
+BATCH_SIZE = 32
+EPOCHS = 5   # increase for better accuracy
+
+# Data generators
+datagen = ImageDataGenerator(
+    rescale=1./255,
+    validation_split=0.2
+)
+
+train_data = datagen.flow_from_directory(
+    DATASET_PATH,
+    target_size=IMG_SIZE,
+    batch_size=BATCH_SIZE,
+    class_mode='categorical',
+    subset='training'
+)
+
+val_data = datagen.flow_from_directory(
+    DATASET_PATH,
+    target_size=IMG_SIZE,
+    batch_size=BATCH_SIZE,
+    class_mode='categorical',
+    subset='validation'
+)
+
+num_classes = train_data.num_classes
+
+# Load pretrained MobileNetV2
+base_model = MobileNetV2(
+    weights='imagenet',
+    include_top=False,
+    input_shape=(224, 224, 3)
+)
+
+base_model.trainable = False
+
+# Custom classifier
+x = base_model.output
+x = GlobalAveragePooling2D()(x)
+x = Dense(256, activation='relu')(x)
+output = Dense(num_classes, activation='softmax')(x)
+
+model = Model(inputs=base_model.input, outputs=output)
+
+# Compile model
+model.compile(
+    optimizer='adam',
+    loss='categorical_crossentropy',
+    metrics=['accuracy']
+)
+
+# Train model
+model.fit(
+    train_data,
+    validation_data=val_data,
+    epochs=EPOCHS
+)
+
+# Save model
+model.save("food_recognition_model.h5")
+
+# -------------------------------
+# Calorie Estimation Dictionary
+# -------------------------------
+calorie_dict = {
+    "apple_pie": 296,
+    "burger": 295,
+    "pizza": 266,
+    "french_fries": 312,
+    "chocolate_cake": 371,
+    "ice_cream": 207
+    # Add more if needed
+}
+
+# -------------------------------
+# Prediction Function
+# -------------------------------
+from tensorflow.keras.preprocessing import image
+
+class_labels = {v: k for k, v in train_data.class_indices.items()}
+
+def predict_food_and_calories(img_path):
+    img = image.load_img(img_path, target_size=IMG_SIZE)
+    img_array = image.img_to_array(img) / 255.0
+    img_array = np.expand_dims(img_array, axis=0)
+
+    prediction = model.predict(img_array)
+    class_id = np.argmax(prediction)
+    food_name = class_labels[class_id]
+
+    calories = calorie_dict.get(food_name, "Calorie info not available")
+
+    print("Food Item:", food_name)
+    print("Estimated Calories:", calories, "kcal")
+
+# Example
+# predict_food_and_calories("sample_food.jpg")
